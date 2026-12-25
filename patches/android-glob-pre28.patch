@@ -1,0 +1,114 @@
+--- a/os_linux.cpp
++++ b/os_linux.cpp
+@@ -42,6 +42,10 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <glob.h>
++#if defined(__ANDROID__) && __ANDROID_API__ < 28
++#include <fnmatch.h>
++#include <algorithm>
++#endif
+ 
+ #include <scsi/scsi.h>
+ #include <scsi/scsi_ioctl.h>
+@@ -2918,6 +2921,57 @@
+ {
+   bool debug = (ata_debugmode || scsi_debugmode || nvme_debugmode);
+ 
++  // Handle one matching device name (shared by the glob and the
++  // API < 28 directory-enumeration paths below).
++  auto process_name = [&](const char * name) {
++    if (p_dev_sdxy_seen) {
++      // Follow "/dev/disk/by-id/*" symlink and check for duplicate "/dev/sdXY"
++      int dev_n = devxy_to_n(name, debug);
++      if (!(0 <= dev_n && dev_n <= devxy_to_n_max))
++        return;
++      if ((*p_dev_sdxy_seen)[dev_n]) {
++        if (debug)
++          pout("%s: duplicate, ignored\n", name);
++        return;
++      }
++      (*p_dev_sdxy_seen)[dev_n] = true;
++    }
++
++    smart_device * dev;
++    if (autodetect) {
++      dev = autodetect_smart_device(name);
++      if (!dev)
++        return;
++    }
++    else if (scan_scsi)
++      dev = new linux_scsi_device(this, name, req_type, true /*scanning*/);
++    else if (scan_nvme)
++      dev = new linux_nvme_device(this, name, req_type, 0 /* use default nsid */);
++    else
++      dev = new linux_ata_device(this, name, req_type);
++    devlist.push_back(dev);
++  };
++
++#if defined(__ANDROID__) && __ANDROID_API__ < 28
++  // Bionic only gained glob() in API 28.  Enumerate the directory
++  // named by the pattern and fnmatch() the basename instead.
++  // Patterns used by smartctl look like "/dev/sd*" or "/dev/nvme*".
++  const char * slash = strrchr(pattern, '/');
++  std::string dir = slash ? std::string(pattern, slash - pattern + 1) : ".";
++  std::string base = slash ? slash + 1 : pattern;
++  std::vector<std::string> matches;
++  if (DIR * d = opendir(dir.c_str())) {
++    while (struct dirent * e = readdir(d)) {
++      if (fnmatch(base.c_str(), e->d_name, 0) == 0)
++        matches.push_back(dir + e->d_name);
++    }
++    closedir(d);
++  }
++  std::sort(matches.begin(), matches.end());
++  for (const std::string & name : matches)
++    process_name(name.c_str());
++  return;
++#else
+   // Use glob to look for any directory entries matching the pattern
+   glob_t globbuf;
+   memset(&globbuf, 0, sizeof(globbuf));
+@@ -2944,39 +2998,12 @@
+   }
+ 
+   // now step through the list returned by glob.
+-  for (int i = 0; i < n; i++) {
+-    const char * name = globbuf.gl_pathv[i];
+-
+-    if (p_dev_sdxy_seen) {
+-      // Follow "/dev/disk/by-id/*" symlink and check for duplicate "/dev/sdXY"
+-      int dev_n = devxy_to_n(name, debug);
+-      if (!(0 <= dev_n && dev_n <= devxy_to_n_max))
+-        continue;
+-      if ((*p_dev_sdxy_seen)[dev_n]) {
+-        if (debug)
+-          pout("%s: duplicate, ignored\n", name);
+-        continue;
+-      }
+-      (*p_dev_sdxy_seen)[dev_n] = true;
+-    }
+-
+-    smart_device * dev;
+-    if (autodetect) {
+-      dev = autodetect_smart_device(name);
+-      if (!dev)
+-        continue;
+-    }
+-    else if (scan_scsi)
+-      dev = new linux_scsi_device(this, name, req_type, true /*scanning*/);
+-    else if (scan_nvme)
+-      dev = new linux_nvme_device(this, name, req_type, 0 /* use default nsid */);
+-    else
+-      dev = new linux_ata_device(this, name, req_type);
+-    devlist.push_back(dev);
+-  }
++  for (int i = 0; i < n; i++)
++    process_name(globbuf.gl_pathv[i]);
+ 
+   // free memory
+   globfree(&globbuf);
++#endif
+ }
+ 
+ // getting devices from LSI SAS MegaRaid, if available
