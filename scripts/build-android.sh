@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+
+# Surface the failing command in GitHub Actions annotations when this
+# script is used by CI.  This also makes local failures easier to diagnose.
+trap 'rc=$?; echo "::error::build-android.sh failed (exit $rc) at ${BASH_SOURCE[0]}:${LINENO}: $BASH_COMMAND" >&2; exit $rc' ERR
 
 usage() {
   echo "Usage: ANDROID_NDK_ROOT=/path/to/ndk $0 <x86_64|arm64-v8a>" >&2
