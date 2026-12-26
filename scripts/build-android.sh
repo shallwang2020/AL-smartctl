@@ -51,6 +51,13 @@ echo "690b83ca331378da9ea0d9d61008c4b22dde391387b9bbad7f29387f2595f76e  $archive
 }
 tar -xzf "$archive" -C "$work_dir"
 
+# Bionic added glob()/globfree() in API 28.  The CI targets API 26,
+# so apply the same compatibility patch used by the local Android build.
+(
+  cd "$work_dir/smartmontools-7.5"
+  patch -p1 --silent < "$repo_root/patches/android-glob-pre28.patch"
+)
+
 build_dir="$work_dir/build-$abi"
 mkdir -p "$build_dir"
 cd "$build_dir"
