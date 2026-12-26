@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+
+# Surface the failing command in GitHub Actions annotations when this
+# script is used by CI.  This also makes local failures easier to diagnose.
+trap 'rc=$?; echo "::error::build-android.sh failed (exit $rc) at ${BASH_SOURCE[0]}:${LINENO}: $BASH_COMMAND" >&2; exit $rc' ERR
 
 usage() {
   echo "Usage: ANDROID_NDK_ROOT=/path/to/ndk $0 <x86_64|arm64-v8a>" >&2
@@ -46,6 +50,13 @@ echo "690b83ca331378da9ea0d9d61008c4b22dde391387b9bbad7f29387f2595f76e  $archive
   exit 1
 }
 tar -xzf "$archive" -C "$work_dir"
+
+# Bionic added glob()/globfree() in API 28.  The CI targets API 26,
+# so apply the same compatibility patch used by the local Android build.
+(
+  cd "$work_dir/smartmontools-7.5"
+  patch -p1 --silent < "$repo_root/patches/android-glob-pre28.patch"
+)
 
 build_dir="$work_dir/build-$abi"
 mkdir -p "$build_dir"

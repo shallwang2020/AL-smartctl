@@ -5,11 +5,13 @@ on:
   push:
     paths:
       - ".github/workflows/android.yml"
-      - "scripts/build-android.sh"
+      - "scripts/**"
+      - "patches/**"
   pull_request:
     paths:
       - ".github/workflows/android.yml"
-      - "scripts/build-android.sh"
+      - "scripts/**"
+      - "patches/**"
 
 permissions:
   contents: read
